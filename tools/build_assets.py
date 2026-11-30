@@ -583,6 +583,13 @@ def main():
         import ps2h2h
         h2h_maps, h2h_players = ps2h2h.prepare(a.ps2, a.valve, os.path.join(tempfile.gettempdir(), 'hl64_ps2'))
         bsp2n64.EXTRA_MAPS.update(h2h_maps)
+    # Gordon himself, for the third-person cheat: player.mdl with every gait and weapon pose, and the
+    # guns he holds (p_*.mdl, hung from his hand)
+    for n in ['player'] + ['p_' + w for w in ('crowbar', '9mmhandgun', '357', '9mmar', 'crossbow', 'shotgun', 'rpg', 'gauss',
+                                               'egon', 'hgun', 'grenade', 'tripmine', 'satchel', 'squeak')]:
+        pth = os.path.join(a.valve, 'models', n + '.mdl')
+        if n not in h2h_players and os.path.exists(pth):
+            h2h_players[n] = pth
     allmaps = maps + [m for m in h2h_maps if m not in maps] + [m for m in customs if m not in maps and m not in h2h_maps]
     wads = [os.path.join(a.valve, w) for w in ('halflife.wad', 'liquids.wad', 'xeno.wad', 'decals.wad')]
     # every other .wad of the game (a mod's own textures) and of the custom maps' folder

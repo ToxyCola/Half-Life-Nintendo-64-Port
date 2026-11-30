@@ -353,30 +353,57 @@ void game_radius_damage(const float *origin, float damage, float radius, int att
         float o[3] = {origin[0], origin[1], origin[2] + 1};
         if (game_visible(o, pe) || game_visible(o, po)) player_take_damage(damage * (1 - d / radius), dmgtype, origin, attacker_npc >= 0 ? npcs[attacker_npc].ent : -1);
     }
+    // RadiusDamage: everything whose box reaches into the sphere, if a line from the blast (lifted a
+    // unit) to its middle gets to it; the damage falls off with the distance to where that line
+    // meets it
+    float src[3] = {origin[0], origin[1], origin[2] + 1};
+    float falloff = radius > 0 ? damage / radius : 1;
     for (int i = 0; i < num_npcs; i++) {
         npc_t *n = &npcs[i];
         // corpses too: an explosion gibs the bodies around it (DeadTakeDamage, DMG_BLAST)
         extern bool npc_corpse_box(int i, float *mn, float *mx);
-        float cmn[3], cmx[3];
+        float mn[3], mx[3];
         bool body = !npc_alive(i);
-        if (body && !npc_corpse_box(i, cmn, cmx)) continue;
-        float c[3] = {n->origin[0], n->origin[1], n->origin[2] + (body ? (cmn[2] + cmx[2]) * 0.5f : (n->mins[2] + n->maxs[2]) * 0.5f)};
-        float dd = sqrtf((c[0] - origin[0]) * (c[0] - origin[0]) + (c[1] - origin[1]) * (c[1] - origin[1]) + (c[2] - origin[2]) * (c[2] - origin[2]));
-        if (dd >= radius) continue;
-        float o[3] = {origin[0], origin[1], origin[2] + 1};
-        if (!game_visible(o, c)) continue;
+        if (body) { if (!npc_corpse_box(i, mn, mx)) continue; }
+        else { memcpy(mn, n->mins, 12); memcpy(mx, n->maxs, 12); }
+        float c[3], d2 = 0;
+        for (int k = 0; k < 3; k++) {
+            float lo = n->origin[k] + mn[k], hi = n->origin[k] + mx[k];
+            c[k] = (lo + hi) * 0.5f;
+            float q = src[k] < lo ? lo - src[k] : src[k] > hi ? src[k] - hi : 0;
+            d2 += q * q;
+        }
+        if (d2 > radius * radius) continue;
+        gtrace_t tr;
+        game_trace(src, c, NULL, NULL, TR_IGNORE_PLAYER | TR_HIT_CORPSES, -1, &tr);
+        if (!(tr.fraction >= 1 || tr.npc == i)) continue;
+        if (tr.startsolid) memcpy(tr.endpos, src, 12);
+        float dd = sqrtf((src[0] - tr.endpos[0]) * (src[0] - tr.endpos[0]) + (src[1] - tr.endpos[1]) * (src[1] - tr.endpos[1]) + (src[2] - tr.endpos[2]) * (src[2] - tr.endpos[2]));
+        float dmg = damage - dd * falloff;
+        if (dmg <= 0) continue;
         float dir[3] = {c[0] - origin[0], c[1] - origin[1], c[2] - origin[2]};
-        npc_take_damage(i, damage * (1 - dd / radius), dmgtype, dir, attacker_npc < 0 ? 0 : attacker_npc + 1);
+        npc_take_damage(i, dmg, dmgtype, dir, attacker_npc < 0 ? 0 : attacker_npc + 1);
     }
-    // breakables in range
+    // breakables, gun targets, shootable buttons
     for (int i = 1; i < num_entities; i++) {
-        if (!ents_brush_is_breakable(i)) continue;
+        if (!ents_brush_takes_damage(i)) continue;
         entity_t *e = &entities[i];
         bmodel_t *bm = &world.bmodels[e->model];
-        float c[3];
-        for (int k = 0; k < 3; k++) c[k] = e->origin[k] + (bm->mins[k] + bm->maxs[k]) * 0.5f;
-        float dd = sqrtf((c[0] - origin[0]) * (c[0] - origin[0]) + (c[1] - origin[1]) * (c[1] - origin[1]) + (c[2] - origin[2]) * (c[2] - origin[2]));
-        if (dd < radius + 32) ents_damage_brush(i, damage * (1 - fminf(dd, radius) / (radius + 32)), dmgtype, NULL);
+        float c[3], d2 = 0;
+        for (int k = 0; k < 3; k++) {
+            float lo = e->origin[k] + bm->mins[k], hi = e->origin[k] + bm->maxs[k];
+            c[k] = (lo + hi) * 0.5f;
+            float q = src[k] < lo ? lo - src[k] : src[k] > hi ? src[k] - hi : 0;
+            d2 += q * q;
+        }
+        if (d2 > radius * radius) continue;
+        gtrace_t tr;
+        game_trace(src, c, NULL, NULL, TR_IGNORE_MONSTERS | TR_IGNORE_PLAYER, -1, &tr);
+        if (!(tr.fraction >= 1 || tr.ent == i)) continue;
+        if (tr.startsolid) memcpy(tr.endpos, src, 12);
+        float dd = sqrtf((src[0] - tr.endpos[0]) * (src[0] - tr.endpos[0]) + (src[1] - tr.endpos[1]) * (src[1] - tr.endpos[1]) + (src[2] - tr.endpos[2]) * (src[2] - tr.endpos[2]));
+        float dmg = damage - dd * falloff;
+        if (dmg > 0) ents_damage_brush(i, dmg, dmgtype, NULL);
     }
     npc_hear(origin, 1024, -1);   // CGrenade::Explode: NORMAL_EXPLOSION_VOLUME
 }
@@ -926,13 +953,16 @@ static void projs_think_one(proj_t *p, float dt)
         float sp = sqrtf(p->v[0] * p->v[0] + p->v[1] * p->v[1] + p->v[2] * p->v[2]);
         switch (p->kind) {
         case P_ARGRENADE:
-            explode(p->o, skill_get("sk_plr_9mmAR_grenade"), p->owner);
+        case P_ROCKET: {
+            // CGrenade::Explode: the blast sits out from what it hit, (dmg - 24) * 0.6
+            float dmg = skill_get(p->kind == P_ROCKET ? "sk_plr_rpg" : "sk_plr_9mmAR_grenade");
+            float o[3];
+            for (int k = 0; k < 3; k++) o[k] = tr.endpos[k] + tr.normal[k] * (dmg - 24) * 0.6f;
+            if (tr.npc >= 0 || tr.player) memcpy(o, p->o, 12);
+            explode(o, dmg, p->owner);
             p->kind = P_NONE;
             break;
-        case P_ROCKET:
-            explode(p->o, skill_get("sk_plr_rpg"), p->owner);
-            p->kind = P_NONE;
-            break;
+        }
         case P_BOLT:
             if (tr.npc >= 0 || tr.player) {
                 proj_hit_damage(p, &tr, skill_get("sk_plr_xbow_bolt_monster"), DMG_BULLET | DMG_NEVERGIB);
@@ -2919,6 +2949,74 @@ static bool fx_in_view(const float *o, float r)
     float lim = f + r * 2;   // inside a 60 degree half-angle cone, grown by the radius
     return lim >= 0 && lim * lim >= l2 * 0.25f;
 }
+// ---- the third-person cheat: Gordon himself (player.mdl), posed as CBasePlayer::SetAnimation does
+// (the run and walk gaits, crouching, jumping, the weapon's aim and shoot), the gun's p_ model in
+// his hand
+extern bool dbg_thirdperson;
+extern int pm_get_groundent(void);
+extern float game_view_yaw(void);
+static void draw_third_person(const uint8_t *light)
+{
+    static studio_t *pm;
+    static bool tried;
+    static int seq = -1;
+    static float frame;
+    static uint32_t last_ms;
+    static const char *gun_name;
+    static studio_t *gun;
+    if (!tried) { pm = studio_get("player"); tried = true; }
+    if (!pm || !player_alive()) return;
+    uint32_t now = get_ticks_ms();
+    float dt = last_ms ? (now - last_ms) / 1000.0f : 0;
+    if (dt > 0.1f) dt = 0.1f;
+    last_ms = now;
+    float o[3], v[3];
+    pm_get_origin(o);
+    pm_get_velocity(v);
+    float speed = sqrtf(v[0] * v[0] + v[1] * v[1]);
+    bool duck = pm_ducking(), ground = pm_get_groundent() >= 0;
+    bool shooting = wtime < next_attack && wtime > next_attack - 0.3f;
+    static const char *const ext[] = {"", "crowbar", "onehanded", "python", "mp5", "", "bow", "shotgun", "rpg", "gauss", "egon",
+                                      "hive", "crowbar", "trip", "trip", "squeak"};
+    const char *x = cur > 0 && cur < (int)(sizeof(ext) / sizeof(ext[0])) && ext[cur][0] ? ext[cur] : "onehanded";
+    char name[40];
+    if (!ground && pm_get_waterlevel() < 2) snprintf(name, sizeof(name), "jump");
+    else if (duck) {
+        if (speed > 5) snprintf(name, sizeof(name), "crawl");
+        else snprintf(name, sizeof(name), "crouch_%s_%s", shooting ? "shoot" : "aim", x);
+    } else if (speed > 5) snprintf(name, sizeof(name), speed > 160 ? "run" : "walk");
+    else snprintf(name, sizeof(name), "ref_%s_%s", shooting ? "shoot" : "aim", x);
+    int s = studio_find_seq(pm, name);
+    if (s < 0) s = studio_find_seq(pm, "idle");
+    if (s < 0) s = 0;
+    if (s != seq) { seq = s; frame = 0; }
+    sseq_t *sq = &pm->seqs[s];
+    float fps = sq->fps > 0 ? sq->fps : 10, rate = 1;
+    if (speed > 5 && ground) {   // the gait keeps up with the feet (StudioEstimateGait)
+        float lm = sqrtf(sq->linmove[0] * sq->linmove[0] + sq->linmove[1] * sq->linmove[1]);
+        if (lm > 1 && sq->numframes > 1) rate = fminf(fmaxf(speed / (lm * fps / (sq->numframes - 1)), 0.5f), 2.0f);
+    }
+    frame += dt * fps * rate;
+    if (sq->numframes > 1) frame = fmodf(frame, sq->numframes - 1);
+    static const char *const pmodel[] = {NULL, "p_crowbar", "p_9mmhandgun", "p_357", "p_9mmar", NULL, "p_crossbow", "p_shotgun",
+                                         "p_rpg", "p_gauss", "p_egon", "p_hgun", "p_grenade", "p_tripmine", "p_satchel", "p_squeak"};
+    const char *wn = cur > 0 && cur < (int)(sizeof(pmodel) / sizeof(pmodel[0])) && !weapons_hidden ? pmodel[cur] : NULL;
+    if (wn != gun_name) { gun_name = wn; gun = wn ? studio_get(wn) : NULL; }
+    studio_draw_t d = {.model = pm, .yaw = game_view_yaw(), .seq = seq, .frame = frame};
+    memcpy(d.origin, o, 12);
+    memcpy(d.light, light, 3);
+    float hand[3][4];
+    hand[0][0] = 1e30f;
+    if (gun && pm->hand_bone >= 0) { d.want_bone = pm->hand_bone; d.bone_out = hand; }
+    studio_draw(&d);
+    if (gun && d.bone_out && hand[0][0] < 1e29f) {
+        studio_draw_t g = {.model = gun, .use_xform = true};
+        memcpy(g.xform, hand, sizeof(hand));
+        memcpy(g.light, light, 3);
+        studio_draw(&g);
+    }
+}
+
 void weapons_draw3d(const float *eye, const float *angles, const uint8_t *light)
 {
 #ifdef PROFX
@@ -2977,6 +3075,7 @@ void weapons_draw3d(const float *eye, const float *angles, const uint8_t *light)
     }
     WD(0);
     // particles / beams: drawn while the world depth is still in the z-buffer so walls hide them
+    if (dbg_thirdperson && !h2h_active) draw_third_person(light);
 #ifdef PROFX
     uint32_t wt0 = TICKS_READ();
 #endif
@@ -3006,7 +3105,7 @@ void weapons_draw3d(const float *eye, const float *angles, const uint8_t *light)
 #ifdef NOVIEWMODEL
     return;
 #endif
-    if (!vmodel || !player_alive() || cur == 0 || weapons_hidden) return;
+    if (!vmodel || !player_alive() || cur == 0 || weapons_hidden || (dbg_thirdperson && !h2h_active)) return;
     // view model: at the eye, turned with the view (V_CalcRefdef), bobbing a little
     float sp = sinf(angles[0] * (float)M_PI / 180), cp = cosf(angles[0] * (float)M_PI / 180);
     float sy = sinf(angles[1] * (float)M_PI / 180), cy = cosf(angles[1] * (float)M_PI / 180);

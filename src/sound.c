@@ -709,6 +709,17 @@ void snd_music_play(int track)
     wav64_play(&music_wave.wav, MUSIC_CH);
 }
 
+// one file on the music channel, once (the start-up video's sound)
+void snd_music_play_file(const char *path)
+{
+    if (!audio_ok) return;
+    snd_music_stop();
+    if (!file_exists(path)) return;
+    wav64_open(&music_wave.wav, path);
+    music_open = true;
+    wav64_play(&music_wave.wav, MUSIC_CH);
+}
+
 void snd_menu_music_start(void)
 {
     if (!audio_ok) return;

@@ -377,7 +377,7 @@ typedef struct { const char *label; int *ival; bool *bval; int min, max; const c
 static const char *scheme_names[NUM_SCHEMES] = {"Stick moves, C looks", "Stick looks, C moves", "Stick moves + turns", "D-pad moves, stick looks", "D-pad moves, C looks"};
 static const char *onoff[] = {"Off", "On"};
 static const char *tab_names[] = {"Controls", "Audio", "Video", "Debug"};
-extern bool dbg_god, dbg_noclip, dbg_give_all;
+extern bool dbg_god, dbg_noclip, dbg_give_all, dbg_thirdperson;
 int game_num_maps(void);
 const char *game_map_name(int i);
 static bool dbg_warp;
@@ -964,21 +964,22 @@ menu_action_t menu_update(float dt, joypad_inputs_t in, joypad_buttons_t pressed
         if (d) { cheat_sel = (cheat_sel + d + nc) % nc; snd_play("ui/select.wav", 1.0f, 3); }
         if (pressed.b) { snd_play("ui/cancel.wav", 1.0f, 3); screen = SCR_OPTIONS; break; }
         int h = nav_dir(dt, in, pressed, true);
-        if (cheat_sel == 3 && h) {   // map: left / right
+        if (cheat_sel == 4 && h) {   // map: left / right
             int nm = game_num_maps();
             dbg_map = (dbg_map + h + nm) % nm;
             snd_play("ui/select.wav", 1.0f, 3);
         }
-        if (pressed.a || pressed.start || (h && cheat_sel < 2)) {
+        if (pressed.a || pressed.start || (h && (cheat_sel < 2 || cheat_sel == 3))) {
             switch (cheat_sel) {
             case 0: dbg_god = !dbg_god; snd_play("ui/confirm.wav", 1.0f, 3); break;
             case 1: dbg_noclip = !dbg_noclip; snd_play("ui/confirm.wav", 1.0f, 3); break;
+            case 3: dbg_thirdperson = !dbg_thirdperson; snd_play("ui/confirm.wav", 1.0f, 3); break;
             case 2:
                 if (!pressed.a && !pressed.start) break;
                 if (in_game) { dbg_give_all = true; snd_play("ui/confirm.wav", 1.0f, 3); open = false; return MENU_ACT_RESUME; }
                 snd_play("ui/cancel.wav", 1.0f, 3);   // nothing to give on the title screen
                 break;
-            case 3: case 4:
+            case 4: case 5:
                 if (!pressed.a && !pressed.start) break;
                 snd_play("ui/confirm.wav", 1.0f, 3);
                 warped = true;
@@ -1859,7 +1860,7 @@ static void draw_button_mapping(void)
 }
 
 // Options -> Cheat Codes
-static int cheat_count(void) { return game_num_maps() > 0 ? 5 : 3; }
+static int cheat_count(void) { return game_num_maps() > 0 ? 6 : 4; }
 static void draw_cheats(void)
 {
     draw_title_hl();
@@ -1871,20 +1872,22 @@ static void draw_cheats(void)
     ui_item(x, 101, "No c|lipping", cheat_sel == 1, C_MENU);
     ui_tickbox(vx, 100, dbg_noclip);
     ui_item(x, 118, in_game ? "Give everything" : "Give everything (in game)", cheat_sel == 2, in_game ? C_MENU : RGBA32(196, 181, 80, 110));
-    if (cheat_count() > 3) {
-        ui_header(hx, 142, "Chapter select");
-        ui_item(x, 166, "Map", cheat_sel == 3, C_MENU);
+    ui_item(x, 135, "Third person", cheat_sel == 3, C_MENU);
+    ui_tickbox(vx, 134, dbg_thirdperson);
+    if (cheat_count() > 4) {
+        ui_header(hx, 155, "Chapter select");
+        ui_item(x, 176, "Map", cheat_sel == 4, C_MENU);
         char v[48];
         snprintf(v, sizeof(v), "%s", game_map_name(dbg_map));
         font_begin(BLEND_ALPHA);
         rdpq_mode_filter(FILTER_BILINEAR);
         font_color(RGBA32(0, 0, 0, 217));
-        font_draw_scaled(FONT_MEDIUM, vx + 1, 167, v, 1.05f);
-        font_color(cheat_sel == 3 ? C_MENU_ARMED : RGBA32(235, 235, 235, 255));
-        font_draw_scaled(FONT_MEDIUM, vx, 166, v, 1.05f);
-        ui_item(x, 183, "Go to map", cheat_sel == 4, C_MENU);
+        font_draw_scaled(FONT_MEDIUM, vx + 1, 177, v, 1.05f);
+        font_color(cheat_sel == 4 ? C_MENU_ARMED : RGBA32(235, 235, 235, 255));
+        font_draw_scaled(FONT_MEDIUM, vx, 176, v, 1.05f);
+        ui_item(x, 193, "Go to map", cheat_sel == 5, C_MENU);
     }
-    const char *a = cheat_sel <= 1 ? "Toggle" : cheat_sel == 2 ? "Give" : cheat_sel == 3 ? "Go  (Left / Right: pick map)" : "Go";
+    const char *a = cheat_sel <= 1 || cheat_sel == 3 ? "Toggle" : cheat_sel == 2 ? "Give" : cheat_sel == 4 ? "Go  (Left / Right: pick map)" : "Go";
     ui_hints(a, "Back");
 }
 

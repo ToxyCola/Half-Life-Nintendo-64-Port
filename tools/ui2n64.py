@@ -169,6 +169,7 @@ def build(valve, out, tmp, h2h=False, lang=None, pc_menu=None):
     mksprite(png, ui)
 
     build_fx(valve, ui, tmp)
+    build_intro(valve, ui, tmp)
     build_title(valve, ui, tmp, pc=bool(pc_menu))
     if pc_menu:
         build_pc_menu(pc_menu[0], pc_menu[1], ui, tmp)
@@ -475,6 +476,68 @@ def build_h2h_menu(ui, tmp):
         apng = os.path.join(tmp, 'h2h_arrow_r.png')
         aim.save(apng)
         mksprite(apng, ui, 'RGBA32', 2)
+
+def build_intro(valve, ui, tmp):
+    """The start-up: the game's own media/valve.avi (Cinepak, decoded here: no ffmpeg) as lossy
+    320x240 frames (ui/intro/fNNN.sprite, about 2 KB each) and its sound (ui/intro/intro.wav64),
+    then this port's logo cards (assets/*_logo.png -> ui/logo_*.sprite)"""
+    assets = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets')
+    for name in ('libdragon', 'tiny3d'):
+        src = os.path.join(assets, name + '_logo.png')
+        if os.path.exists(src):
+            png = os.path.join(tmp, 'logo_' + name + '.png')
+            Image.open(src).convert('RGB').resize((320, 240), Image.LANCZOS).save(png)
+            mksprite(png, ui, 'RGBA16')
+    avi = find_ci(valve, 'media', 'valve.avi')
+    if not avi:
+        print('intro: no media/valve.avi, the game starts at the logos')
+        return
+    try:
+        import cinepak
+        frames, fps, audio = cinepak.read_avi(avi)
+    except Exception as e:
+        print('intro: valve.avi not converted (%s)' % e)
+        return
+    d = os.path.join(ui, 'intro')
+    t = os.path.join(tmp, 'intro')
+    os.makedirs(d, exist_ok=True)
+    os.makedirs(t, exist_ok=True)
+    pngs = []
+    for i, f in enumerate(frames):
+        png = os.path.join(t, 'f%03d.png' % i)
+        Image.fromarray(f).resize((320, 240), Image.BOX).save(png)
+        pngs.append(png)
+    tool = shutil.which('mksprite') or os.path.join(os.environ.get('N64_INST', '/opt/libdragon'), 'bin', 'mksprite')
+    for k in range(0, len(pngs), 50):   # (in batches: a command line has a length limit on Windows)
+        r = subprocess.run([tool, '-L', '75', '-f', 'RGBA16', '-o', d.replace('\\', '/')] + [x.replace('\\', '/') for x in pngs[k:k + 50]],
+                           capture_output=True, text=True)
+        if r.returncode:
+            print('intro: mksprite failed', r.stderr[:200])
+            return
+    if audio:
+        pcm, rate, ch, bits = audio
+        wav = os.path.join(t, 'intro.wav')
+        import wave
+        w = wave.open(wav, 'wb')
+        w.setnchannels(ch)
+        w.setframerate(rate)
+        if bits == 8:   # unsigned 8-bit -> signed 16
+            a = (np.frombuffer(pcm, np.uint8).astype(np.int16) - 128) * 256
+            w.setsampwidth(2)
+            w.writeframes(a.astype('<i2').tobytes())
+        else:
+            w.setsampwidth(bits // 8)
+            w.writeframes(pcm)
+        w.close()
+        conv = shutil.which('audioconv64') or os.path.join(os.environ.get('N64_INST', '/opt/libdragon'), 'bin', 'audioconv64')
+        r = subprocess.run([conv, '--wav-mono', '--wav-compress', 'ulc,quality=60', '-o', d.replace('\\', '/'), wav.replace('\\', '/')], capture_output=True, text=True)
+        if r.returncode:
+            print('intro: audioconv64 failed', r.stderr[:200])
+    with open(os.path.join(d, 'intro.txt'), 'w') as f:
+        f.write('%d %g\n' % (len(frames), fps))
+    size = sum(os.path.getsize(os.path.join(d, x)) for x in os.listdir(d))
+    print('intro: %d frames at %g fps, %.0f KB' % (len(frames), fps, size / 1024))
+
 
 def build_title(valve, ui, tmp, pc=False):
     """title.sprite (320x240 title-screen background) and lambda.sprite (the icon beside

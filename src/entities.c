@@ -1441,6 +1441,16 @@ bool ents_brush_is_breakable(int ent)
 }
 
 // CBreakable::TakeDamage (bullets, explosions, the crowbar)
+// pev->takedamage for brushes: what a blast or a shot can hurt
+bool ents_brush_takes_damage(int ent)
+{
+    if (ent <= 0 || ent >= num_entities) return false;
+    entity_t *e = &entities[ent];
+    if (e->removed || e->model <= 0) return false;
+    if (e->type == ENT_GUNTARGET) return e->state && e->health > 0;
+    if (e->type == ENT_BUTTON || e->type == ENT_ROT_BUTTON) return ent_float(e, "health", 0) > 0;
+    return ents_brush_is_breakable(ent);
+}
 void ents_damage_brush(int ent, float dmg, int dmgtype, const float *dir)
 {
     if (ent <= 0 || ent >= num_entities) return;
@@ -2676,7 +2686,7 @@ static bool pushable_try(entity_t *p, const float *from, const float *d, float *
     bmodel_t *pb = &world.bmodels[p->model];
     float to[3] = {from[0] + d[0], from[1] + d[1], from[2]};
     gtrace_t tr;
-    game_trace(from, to, pb->mins, pb->maxs, TR_IGNORE_MONSTERS | TR_IGNORE_PLAYER, -1, &tr);
+    game_trace(from, to, pb->mins, pb->maxs, TR_IGNORE_PLAYER, -1, &tr);   // (characters block it, as on PC)
     if (tr.startsolid) return false;
     float moved[2] = {tr.endpos[0] - from[0], tr.endpos[1] - from[1]};
     if (tr.fraction < 1 && fabsf(tr.normal[2]) < 0.7f) {
@@ -2686,7 +2696,7 @@ static bool pushable_try(entity_t *p, const float *from, const float *d, float *
         float s2[3] = {tr.endpos[0], tr.endpos[1], tr.endpos[2]};
         float to2[3] = {s2[0] + rest[0] - dn * tr.normal[0], s2[1] + rest[1] - dn * tr.normal[1], s2[2]};
         gtrace_t t2;
-        game_trace(s2, to2, pb->mins, pb->maxs, TR_IGNORE_MONSTERS | TR_IGNORE_PLAYER, -1, &t2);
+        game_trace(s2, to2, pb->mins, pb->maxs, TR_IGNORE_PLAYER, -1, &t2);
         if (!t2.startsolid) { moved[0] = t2.endpos[0] - from[0]; moved[1] = t2.endpos[1] - from[1]; }
     }
     out[0] = from[0] + moved[0]; out[1] = from[1] + moved[1]; out[2] = from[2];
@@ -2714,10 +2724,14 @@ static void pushable_move(entity_t *p, const float *d)
         }
     }
     if (!best) {
-        // stuck in something (the lift it rode up on): the old behaviour, just move
-        gtrace_t ts;
+        // stuck in something: in the world or a brush (the lift it rode up on), the old behaviour,
+        // just move; against a character (the chair the scientist sits on in c1a0), it doesn't
+        // move at all, as on PC
+        gtrace_t ts, tm;
         game_trace(o, o, pb->mins, pb->maxs, TR_IGNORE_MONSTERS | TR_IGNORE_PLAYER, -1, &ts);
-        if (ts.startsolid) { p->origin[0] += d[0]; p->origin[1] += d[1]; }
+        game_trace(o, o, pb->mins, pb->maxs, TR_IGNORE_PLAYER, -1, &tm);
+        bool by_npc = tm.startsolid && tm.npc >= 0;
+        if (ts.startsolid && !by_npc) { p->origin[0] += d[0]; p->origin[1] += d[1]; }
         p->solid = sol;
         return;
     }

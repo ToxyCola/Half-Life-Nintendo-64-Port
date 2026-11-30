@@ -286,6 +286,7 @@ int  snd_emit(int ent, int chan, const char *sample, float vol, float attn, int 
 int  snd_sentence(int ent, const char *name, float vol, float attn, int pitch);  // "!NAME" or a group
 int  snd_sentence_group_count(const char *group);
 void snd_set_room(int type);
+bool ents_brush_takes_damage(int ent);
 void snd_move(int id, const float *origin);
 void snd_kill(int id);
 void snd_stop(int ent, int chan, const char *sample);     // chan -1: all; sample NULL: any

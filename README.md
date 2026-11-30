@@ -7,7 +7,7 @@ lighting, played with Valve's own player-movement code, running on stock N64 har
 Expansion Pak. It also has the PlayStation 2 version's two-player split-screen **Head-To-Head**
 mode, built from your own copy of the PS2 game.
 
-**Current release: 1.5** ([what's new](#whats-new-in-15), [1.4.6](#whats-new-in-146), [1.4.5](#whats-new-in-145), [1.4](#whats-new-in-14), [1.3.3](#whats-new-in-133), [1.3.2](#whats-new-in-132), [1.3.1](#whats-new-in-131), [1.3](#whats-new-in-13)). Get the builder for Windows, Linux or macOS from the [Releases](../../releases) page; it
+**Current release: 1.5.1** ([what's new](#whats-new-in-151), [1.5](#whats-new-in-15), [1.4.6](#whats-new-in-146), [1.4.5](#whats-new-in-145), [1.4](#whats-new-in-14), [1.3.3](#whats-new-in-133), [1.3.2](#whats-new-in-132), [1.3.1](#whats-new-in-131), [1.3](#whats-new-in-13)). Get the builder for Windows, Linux or macOS from the [Releases](../../releases) page; it
 builds the ROM from your own copy of Half-Life (see
 [Building the ROM with the builder](#building-the-rom-with-the-builder-the-easy-way)). Notes for
 earlier versions are on their release pages.
@@ -24,6 +24,18 @@ It is built from:
 * **A new N64 engine** written for this port, because the GoldSrc engine (`hw.dll`) has never
   been released as source. It uses [libdragon](https://github.com/DragonMinded/libdragon) and
   [tiny3d](https://github.com/HailToDodongo/tiny3d).
+
+## What's new in 1.5.1
+
+**New**
+
+- **Start-up intro:** the game opens with Valve's own intro video, converted by the builder from your copy's `media/valve.avi`. The libdragon and tiny3d logos then fade in and out, three seconds each. Start skips each one.
+- **Third-person cheat:** Options → Cheat Codes → Third person puts the camera behind Gordon, as on PC (`thirdperson`). He runs, crouches, jumps and aims with the weapon in his hand (#33).
+
+**Fixes**
+
+- **MP5 grenades and other explosions:** blasts reach things the way the original's `RadiusDamage` does. Anything whose box reaches into the blast is hit, with damage falling off from the nearest point, and gun targets and shootable buttons are hit as well as breakables. Grenades and rockets go off a little out from the surface they hit, as on PC. The Hazard Course's grenade targets can be hit again (#37).
+- **Black Mesa Inbound:** characters block pushable objects, so the chair under the seated scientist in c1a0 can no longer be dragged through him (#41).
 
 ## What's new in 1.5
 

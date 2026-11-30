@@ -133,7 +133,7 @@ void game_request_changelevel(const char *map, const char *landmark)
 }
 
 // Debug menu (menu.c)
-bool dbg_god, dbg_noclip, dbg_give_all;
+bool dbg_god, dbg_noclip, dbg_give_all, dbg_thirdperson;
 static bool dbg_noclip_prev;
 int game_num_maps(void);
 const char *game_map_name(int i);
@@ -1500,6 +1500,9 @@ int main(void)
 #ifdef RDPVALIDATE
     rdpq_debug_start();
 #endif
+#ifndef H2HSTART
+    { void intro_play(void); intro_play(); }   // the Valve intro, then the libdragon and tiny3d cards
+#endif
     menu_open(false);
     snd_menu_music_start();
 
@@ -1888,7 +1891,7 @@ int main(void)
         { static bool d2; if (!d2 && in_game && game_clock > 9 && !strcmp(cur_map, TESTCHANGE)) { d2 = true; game_request_changelevel(TESTCHANGEBACK, TESTLANDMARK); } }
 #endif
 #endif
-        if (!settings.cheats) { dbg_god = false; dbg_noclip = false; dbg_give_all = false; }   // cheats only when enabled
+        if (!settings.cheats) { dbg_god = false; dbg_noclip = false; dbg_give_all = false; dbg_thirdperson = false; }   // cheats only when enabled
         TR("V"); snd_set_volume(settings.volume / 10.0f);
         {
             float y = last_ang[1] * M_PI / 180;
@@ -1999,6 +2002,17 @@ int main(void)
             ang[2] += a * sinf(game_clock * shake_freq) * 0.5f;
         }
         if (cam_ent >= 0) camera_view(dt, eye, ang);
+        else if (dbg_thirdperson && !player.dead) {
+            // the third-person cheat (the PC's "thirdperson": cam_idealdist 64): behind the eye along
+            // the view, pulled in where a wall is nearer
+            float sp = sinf(ang[0] * (float)M_PI / 180), cp = cosf(ang[0] * (float)M_PI / 180);
+            float sy = sinf(ang[1] * (float)M_PI / 180), cy = cosf(ang[1] * (float)M_PI / 180);
+            float back[3] = {eye[0] - cp * cy * 64, eye[1] - cp * sy * 64, eye[2] + sp * 64};
+            static const float cmn[3] = {-4, -4, -4}, cmx[3] = {4, 4, 4};
+            gtrace_t ct;
+            game_trace(eye, back, cmn, cmx, TR_IGNORE_MONSTERS | TR_IGNORE_PLAYER, -1, &ct);
+            if (!ct.startsolid) memcpy(eye, ct.endpos, 12);
+        }
         memcpy(last_eye, eye, 12);
         memcpy(last_ang, ang, 12);
 
