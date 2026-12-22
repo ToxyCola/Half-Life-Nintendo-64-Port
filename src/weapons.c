@@ -794,6 +794,7 @@ static void satchels_detonate(void)
 }
 
 static void decals_clear(void);
+static void mapdecals_clear(void);
 void weapons_clear_world(void)
 {
     decals_clear();
@@ -1135,9 +1136,142 @@ void game_decal(const float *p, const float *n, int tex, float size, int ent, ui
     d->ent = ent > 0 ? ent : 0;
     if (d->ent) memcpy(d->eorg, entities[d->ent].origin, 12);
 }
-static void decals_clear(void) { memset(decals, 0, sizeof(decals)); decal_next = 0; }
+static void decals_clear(void) { memset(decals, 0, sizeof(decals)); decal_next = 0; mapdecals_clear(); }
 static bool project(const float *p, float *sx, float *sy);
 static float proj_z;
+static bool fx_in_view(const float *p, float r);
+// ---- the maps' own decals (infodecal: CDecal::StaticDecal / TriggerDecal -> R_DecalShoot): the
+// decal is laid on every surface whose plane passes within 4 units of its origin (DECAL_DISTANCE),
+// along that surface's texture axes, a texel to a unit, in the decal's colour (decals.wad
+// palette[255]). The builder lists them in mapdecals.txt; their textures load per map
+#define MAX_MAPDECALS 384
+#define MAX_MD_TEX 160
+typedef struct { float c[4][3]; float uv[4][2]; float eorg[3], mid[3], rad; int16_t ent; uint8_t tex, r, g, b; } mdecal_t;
+static mdecal_t *mdecals;   // per map, on first use
+static int num_mdecals;
+typedef struct { char name[24], spr[12]; int16_t w, h; uint8_t r, g, b; } mdtex_t;
+static mdtex_t *md_tex;
+static int num_md_tex = -1;
+static sprite_t *md_spr[MAX_MD_TEX];
+static void mapdecals_index(void)
+{
+    if (num_md_tex >= 0) return;
+    num_md_tex = 0;
+    FILE *f = fopen("rom:/ui/mapdecals.txt", "r");
+    if (!f) return;
+    md_tex = malloc(sizeof(mdtex_t) * MAX_MD_TEX);
+    if (!md_tex) { fclose(f); return; }
+    char line[96];
+    while (num_md_tex < MAX_MD_TEX && fgets(line, sizeof(line), f)) {
+        mdtex_t *t = &md_tex[num_md_tex];
+        int w, h, r, g, b;
+        if (sscanf(line, "%23s %11s %d %d %d %d %d", t->name, t->spr, &w, &h, &r, &g, &b) == 7) {
+            t->w = w; t->h = h; t->r = r; t->g = g; t->b = b;
+            num_md_tex++;
+        }
+    }
+    fclose(f);
+}
+int mapdecals_epoch = 1;
+static void mapdecals_clear(void)
+{
+    mapdecals_epoch++;
+    for (int i = 0; i < MAX_MD_TEX; i++) if (md_spr[i]) { sprite_free(md_spr[i]); md_spr[i] = NULL; }
+    num_mdecals = 0;
+    free(mdecals);
+    mdecals = NULL;
+}
+void game_map_decal(const float *origin, const char *texname)
+{
+    mapdecals_index();
+    int ti = -1;
+    for (int i = 0; i < num_md_tex; i++) if (!strcasecmp(md_tex[i].name, texname)) { ti = i; break; }
+    if (ti < 0 || num_mdecals >= MAX_MAPDECALS) return;
+    if (!md_spr[ti]) {
+        char path[48];
+        snprintf(path, sizeof(path), "rom:/ui/%s.sprite", md_tex[ti].spr);
+        FILE *f = fopen(path, "rb");
+        if (!f) return;
+        fclose(f);
+        md_spr[ti] = sprite_load(path);
+        if (!md_spr[ti]) return;
+    }
+    // CDecal::StaticDecal: the brush the decal sits on (a trace from origin -5 to +5), else the world
+    gtrace_t tr;
+    float a[3] = {origin[0] - 5, origin[1] - 5, origin[2] - 5}, b[3] = {origin[0] + 5, origin[1] + 5, origin[2] + 5};
+    game_trace(a, b, NULL, NULL, TR_IGNORE_MONSTERS | TR_IGNORE_PLAYER, -1, &tr);
+    int ent = tr.fraction < 1 && tr.ent > 0 && entities[tr.ent].model > 0 ? tr.ent : 0;
+    int model = ent ? entities[ent].model : 0;
+    float pos[3];
+    for (int k = 0; k < 3; k++) pos[k] = origin[k] - (ent ? entities[ent].origin[k] : 0);
+    if (!mdecals && !(mdecals = malloc(sizeof(mdecal_t) * MAX_MAPDECALS))) return;
+    bdecal_t pieces[8];
+    int n = bsp_decal_faces(model, pos, md_tex[ti].w, md_tex[ti].h, pieces, 8);
+    for (int i = 0; i < n && num_mdecals < MAX_MAPDECALS; i++) {
+        mdecal_t *d = &mdecals[num_mdecals++];
+        for (int q = 0; q < 4; q++) {
+            for (int k = 0; k < 3; k++) d->c[q][k] = pieces[i].c[q][k] + pieces[i].n[k] * 0.25f + (ent ? entities[ent].origin[k] : 0);
+            d->uv[q][0] = pieces[i].uv[q][0];
+            d->uv[q][1] = pieces[i].uv[q][1];
+        }
+        float r2 = 0;
+        for (int k = 0; k < 3; k++) { d->mid[k] = (d->c[0][k] + d->c[3][k]) * 0.5f; r2 += (d->c[0][k] - d->mid[k]) * (d->c[0][k] - d->mid[k]); }
+        d->rad = sqrtf(r2) + 1;
+        d->tex = (uint8_t)ti;
+        d->r = md_tex[ti].r * pieces[i].rgb[0] / 255;
+        d->g = md_tex[ti].g * pieces[i].rgb[1] / 255;
+        d->b = md_tex[ti].b * pieces[i].rgb[2] / 255;
+        d->ent = ent;
+        if (ent) memcpy(d->eorg, entities[ent].origin, 12);
+    }
+}
+static void mapdecals_draw(void)
+{
+    if (!num_mdecals) return;
+    int bound = -1;
+    bool mode = false;
+    for (int i = 0; i < num_mdecals; i++) {
+        mdecal_t *d = &mdecals[i];
+        sprite_t *sp = md_spr[d->tex];
+        if (!sp) continue;
+        float ofs[3] = {0, 0, 0};
+        if (d->ent) {
+            entity_t *e = &entities[d->ent];
+            if (e->removed || !e->visible) continue;
+            for (int k = 0; k < 3; k++) ofs[k] = e->origin[k] - d->eorg[k];
+        }
+        float m[3] = {d->mid[0] + ofs[0], d->mid[1] + ofs[1], d->mid[2] + ofs[2]};
+        if (!fx_in_view(m, d->rad)) continue;
+        float v[4][6];
+        bool ok = true;
+        for (int q = 0; q < 4 && ok; q++) {
+            float w[3] = {d->c[q][0] + ofs[0], d->c[q][1] + ofs[1], d->c[q][2] + ofs[2]};
+            ok = project(w, &v[q][0], &v[q][1]);
+            v[q][2] = proj_z - 0.0006f;
+            v[q][3] = d->uv[q][0] * sp->width;
+            v[q][4] = d->uv[q][1] * sp->height;
+            v[q][5] = 1;
+        }
+        if (!ok) continue;
+        if (!mode) {
+            rdpq_set_mode_standard();
+            rdpq_mode_combiner(RDPQ_COMBINER1((0, 0, 0, PRIM), (TEX0, 0, PRIM, 0)));
+            rdpq_mode_blender(RDPQ_BLENDER_MULTIPLY);
+            rdpq_mode_zbuf(true, false);
+            rdpq_mode_filter(FILTER_BILINEAR);
+            mode = true;
+        }
+        if (d->tex != bound) {
+            rdpq_sync_tile(); rdpq_sync_load();
+            rdpq_sprite_upload(TILE0, sp, &(rdpq_texparms_t){.s.repeats = 1, .t.repeats = 1});
+            bound = d->tex;
+        }
+        rdpq_set_prim_color(RGBA32(d->r, d->g, d->b, 255));
+        rdpq_triangle(&TRIFMT_ZBUF_TEX, v[0], v[1], v[2]);
+        rdpq_triangle(&TRIFMT_ZBUF_TEX, v[1], v[3], v[2]);
+    }
+    if (mode) rdpq_set_mode_standard();
+}
 static void decals_draw(void)
 {
     int bound = -1;
@@ -2365,7 +2499,7 @@ static bool fx_in_view(const float *o, float r)
     float lim = f + r * 2;   // inside a 60 degree half-angle cone, grown by the radius
     return lim >= 0 && lim * lim >= l2 * 0.25f;
 }
-// ---- the third-person cheat: Gordon himself (player.mdl), posed as CBasePlayer::SetAnimation does
+// ---- the third-person cheat: Gordon himself (models/player/gordon/gordon.mdl), posed as CBasePlayer::SetAnimation does
 // (the run and walk gaits, crouching, jumping, the weapon's aim and shoot), the gun's p_ model in
 // his hand
 extern bool dbg_thirdperson;
@@ -2390,7 +2524,7 @@ static void draw_third_person(const uint8_t *light)
         gun = NULL; gun_name = NULL;
         seq = -1;
     }
-    if (!tried) { pm = studio_get("player"); tried = true; }
+    if (!tried) { pm = studio_get("tp_gordon"); tried = true; }   // (gordon.mdl: player.mdl has no textures of its own)
     if (!pm || !player_alive()) return;
     uint32_t now = get_ticks_ms();
     float dt = last_ms ? (now - last_ms) / 1000.0f : 0;
@@ -2595,6 +2729,7 @@ void weapons_draw_effects(void)
 #ifdef PROFX
     { static uint32_t acc; static int n; acc += TICKS_DISTANCE(qa, TICKS_READ()); if (++n == 30) { debugf("  syncs %d us\n", (int)TICKS_TO_US(acc / n)); acc = n = 0; } }
 #endif
+    mapdecals_draw();
     decals_draw();
 #if 0
 #endif

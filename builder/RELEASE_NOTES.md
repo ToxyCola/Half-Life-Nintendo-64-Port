@@ -1,12 +1,9 @@
-**Back to 1.4.6's game logic**
+**Back**
 
-The Dreamcast-based logic overhaul in 1.5 caused more problems than it fixed, so 1.5.2 returns doors, triggers, monsters, weapons and sound to how they were in 1.4.6. Map decals and room echo go with it. Everything else from 1.5 and 1.5.1 stays: the flashlight, the start-up intro and logos, the third-person cheat, and the fixes for #37 and #41.
+- **Map decals:** the signs, warning stripes, stains, scorch marks and graffiti the maps place (`infodecal`) are drawn on the surfaces they touch, lined up with the texture and lit by it. Decals a map adds later appear when it does, and saves remember them. The builder converts them from `valve/decals.wad`.
+- **Room echo:** `env_sound` sets the room acoustics as you move around, and being under water muffles everything. Tunnels, vents, chambers and canyons have their echo and reverb.
 
-**Flashlight**
+**Fixes**
 
-- The lit spot fades out smoothly to its edge and runs into the light it spills on the surfaces around it, with no hard ring.
-- It is semitransparent, like the PC version: surfaces stay visible under the light instead of being washed out to white.
-
-**Third-person cheat**
-
-- Gordon's model could turn into a mirror-like smear, and the game crashed on the next level change. Both are fixed: the model is now loaded again after each level change.
+- **Leeches** (and ichthyosaurs) stay in the water: they no longer chase you out of it onto dry land, and lose interest while you're out.
+- **Third-person cheat:** Gordon wears his own textures. The builder now converts `models/player/gordon/gordon.mdl`; `player.mdl`, used before, has only the animations and no textures, so he was drawn with whatever texture came last.

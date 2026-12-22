@@ -583,10 +583,14 @@ def main():
         import ps2h2h
         h2h_maps, h2h_players = ps2h2h.prepare(a.ps2, a.valve, os.path.join(tempfile.gettempdir(), 'hl64_ps2'))
         bsp2n64.EXTRA_MAPS.update(h2h_maps)
-    # Gordon himself, for the third-person cheat: player.mdl with every gait and weapon pose, and the
-    # guns he holds (p_*.mdl, hung from his hand)
-    for n in ['player'] + ['p_' + w for w in ('crowbar', '9mmhandgun', '357', '9mmar', 'crossbow', 'shotgun', 'rpg', 'gauss',
-                                               'egon', 'hgun', 'grenade', 'tripmine', 'satchel', 'squeak')]:
+    # Gordon himself, for the third-person cheat: models/player/gordon/gordon.mdl (player.mdl is
+    # only the animation and hitbox model - it has no textures), with every gait and weapon pose, and
+    # the guns he holds (p_*.mdl, hung from his hand)
+    gpath = os.path.join(a.valve, 'models', 'player', 'gordon', 'gordon.mdl')
+    if os.path.exists(gpath):
+        h2h_players.setdefault('tp_gordon', gpath)
+    for n in ['p_' + w for w in ('crowbar', '9mmhandgun', '357', '9mmar', 'crossbow', 'shotgun', 'rpg', 'gauss',
+                                 'egon', 'hgun', 'grenade', 'tripmine', 'satchel', 'squeak')]:
         pth = os.path.join(a.valve, 'models', n + '.mdl')
         if n not in h2h_players and os.path.exists(pth):
             h2h_players[n] = pth

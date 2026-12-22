@@ -893,6 +893,10 @@ static void special_use(entity_t *e)
         player.weapons &= (1u << 31);    // keep the suit bit
         player.cur_weapon = 0;
         break;
+    case ENT_INFODECAL:
+        // CDecal::TriggerDecal: stamped once (the bit is kept by saves)
+        e->triggered = true;
+        break;
     case ENT_ENV_SPARK:
         // effects.cpp CEnvSpark: toggled, or one spark per use
         if (e->spawnflags & 32) { e->active = !e->active; e->nextthink = e->active ? g_time + 0.1f : 0; }
@@ -1601,7 +1605,7 @@ static enttype_t classify(const char *cn)
         {"func_healthcharger", ENT_HEALTHCHARGER}, {"momentary_rot_button", ENT_MOMENTARY_BUTTON}, {"func_friction", ENT_FRICTION},
         {"trigger_autosave", ENT_AUTOSAVE}, {"trigger_cdaudio", ENT_CDAUDIO}, {"target_cdaudio", ENT_TARGET_CDAUDIO},
         {"ambient_generic", ENT_AMBIENT}, {"speaker", ENT_SPEAKER}, {"env_shake", ENT_ENV_SHAKE},
-        {"player_weaponstrip", ENT_WEAPONSTRIP}, {"env_beam", ENT_GLOBAL_BEAM}, {"env_laser", ENT_GLOBAL_BEAM}, {"env_spark", ENT_ENV_SPARK}, {"monstermaker", ENT_MONSTERMAKER}, {"env_global", ENT_ENV_GLOBAL}, {"env_sprite", ENT_SPRITE}, {"env_glow", ENT_SPRITE}, {"env_shooter", ENT_ENV_SHOOTER}, {"env_beverage", ENT_BEVERAGE}, {"env_funnel", ENT_FUNNEL}, {"env_blood", ENT_ENV_BLOOD}, {"cycler_sprite", ENT_SPRITE}, {"player_loadsaved", ENT_LOADSAVED}, {"func_pendulum", ENT_PENDULUM}, {"env_explosion", ENT_ENV_EXPLOSION},
+        {"player_weaponstrip", ENT_WEAPONSTRIP}, {"env_beam", ENT_GLOBAL_BEAM}, {"env_laser", ENT_GLOBAL_BEAM}, {"env_spark", ENT_ENV_SPARK}, {"infodecal", ENT_INFODECAL}, {"env_sound", ENT_ENV_SOUND}, {"monstermaker", ENT_MONSTERMAKER}, {"env_global", ENT_ENV_GLOBAL}, {"env_sprite", ENT_SPRITE}, {"env_glow", ENT_SPRITE}, {"env_shooter", ENT_ENV_SHOOTER}, {"env_beverage", ENT_BEVERAGE}, {"env_funnel", ENT_FUNNEL}, {"env_blood", ENT_ENV_BLOOD}, {"cycler_sprite", ENT_SPRITE}, {"player_loadsaved", ENT_LOADSAVED}, {"func_pendulum", ENT_PENDULUM}, {"env_explosion", ENT_ENV_EXPLOSION},
         {"trigger_monsterjump", ENT_INVISIBLE_BRUSH}, {"trigger_gravity", ENT_TRIGGER_GRAVITY},
         {"trigger_transition", ENT_INVISIBLE_BRUSH}, {"func_vehiclecontrols", ENT_INVISIBLE_BRUSH},
         {"trigger", ENT_INVISIBLE_BRUSH},
@@ -2010,6 +2014,20 @@ static void spawn_entity(entity_t *e)
         // SF_MONSTERMAKER_START_ON, or no name to be triggered by
         e->active = !(e->spawnflags & 4) && ((e->spawnflags & 1) || !e->targetname[0]);
         e->nextthink = e->active ? g_time + e->delay : 0;
+        break;
+    case ENT_INFODECAL:
+        // CDecal::Spawn: no name, a static decal now; a name, one when used
+        e->visible = false;
+        e->solid = SOLID_NOT;
+        e->triggered = !e->targetname[0];
+        break;
+    case ENT_ENV_SOUND:
+        // CEnvSound::Spawn: first look within half a second
+        e->visible = false;
+        e->solid = SOLID_NOT;
+        e->dist = ent_float(e, "radius", 0);
+        e->lip = ent_float(e, "roomtype", 0);
+        e->nextthink = g_time + (rand() % 50) / 100.0f;
         break;
     case ENT_ENV_SPARK:
         e->active = !(e->spawnflags & 32) || (e->spawnflags & 64);
@@ -3161,6 +3179,24 @@ void ents_touch_only(float dt)
     }
 }
 
+// the player's env_sound state (CBasePlayer m_pentSndLast, m_flSndRoomtype, m_flSndRange)
+static int snd_last = -1, room_type;
+static float snd_roomtype, snd_range;
+// FEnvSoundInRange: in its radius, in sight, and not across a water surface
+static bool env_sound_in_range(entity_t *e, int idx, const float *eye, float *range)
+{
+    float d2 = 0;
+    for (int k = 0; k < 3; k++) d2 += (eye[k] - e->origin[k]) * (eye[k] - e->origin[k]);
+    if (d2 > e->dist * e->dist) return false;
+    gtrace_t tr;
+    game_trace(e->origin, eye, NULL, NULL, TR_IGNORE_MONSTERS | TR_IGNORE_PLAYER, idx, &tr);
+    if (tr.fraction != 1) return false;
+    int c0 = game_point_contents(e->origin), c1 = game_point_contents(eye);
+    bool w0 = c0 <= -3 && c0 >= -5, w1 = c1 <= -3 && c1 >= -5;
+    if (w0 != w1) return false;
+    *range = sqrtf(d2);
+    return true;
+}
 void ents_think(float dt)
 {
     frame_dt_for_use = dt;
@@ -3207,7 +3243,7 @@ void ents_think(float dt)
         for (int i = 1; i < num_entities; i++) {
             switch (entities[i].type) {
             case ENT_AMBIENT: case ENT_BUTTON: case ENT_CAMERA: case ENT_CDAUDIO: case ENT_DOOR: case ENT_DOOR_ROTATING:
-            case ENT_ENDSECTION: case ENT_ENV_SPARK: case ENT_GLOBAL_BEAM: case ENT_HEALTHCHARGER: case ENT_MONSTERMAKER:
+            case ENT_ENDSECTION: case ENT_ENV_SPARK: case ENT_INFODECAL: case ENT_ENV_SOUND: case ENT_GLOBAL_BEAM: case ENT_HEALTHCHARGER: case ENT_MONSTERMAKER:
             case ENT_PLAT: case ENT_PUSHABLE: case ENT_RECHARGE: case ENT_ROTATING: case ENT_ROT_BUTTON: case ENT_SENTENCE: case ENT_GUNTARGET:
             case ENT_SPEAKER: case ENT_TARGET_CDAUDIO: case ENT_TRACKAUTO: case ENT_TRACKTRAIN: case ENT_TRAIN:
             case ENT_TRIGGER_AUTO: case ENT_TRIGGER_CHANGELEVEL: case ENT_TRIGGER_HURT: case ENT_TRIGGER_MULTIPLE:
@@ -3221,8 +3257,11 @@ void ents_think(float dt)
             }
         }
         think_built = num_entities;
+        if (think_gen != ents_gen) { snd_last = -1; snd_roomtype = snd_range = 0; room_type = 0; }   // CWorld: room_type 0 (not saved)
         think_gen = ents_gen;
     }
+    // the room the sound plays in: under water, waterroom_type (14)
+    snd_set_room(pm_get_waterlevel() == 3 ? 14 : room_type);
     float friction_touch = 1;   // func_friction under the player this frame
     for (int ti = 0; ti < num_think; ti++) {
         int i = think_list[ti];
@@ -3493,6 +3532,33 @@ void ents_think(float dt)
                 maker_make(e);
             }
             break;
+        case ENT_ENV_SOUND: {
+            // CEnvSound::Think: the nearest env_sound that can see the player sets the room; the
+            // room stays until another one takes over
+            if (g_time < e->nextthink) break;
+            float eye[3], range;
+            player_get_eye(eye);
+            bool cur = snd_last == i;
+            if (cur && !(snd_roomtype != 0 && snd_range != 0)) { e->nextthink = g_time + 0.75f; break; }
+            if (env_sound_in_range(e, i, eye, &range)) {
+                if (cur) snd_range = range;
+                else if (range < snd_range || snd_range == 0) { snd_last = i; snd_roomtype = e->lip; snd_range = range; room_type = (int)e->lip; }
+                e->nextthink = g_time + 0.25f;
+            } else if (cur) {
+                snd_range = 0; snd_roomtype = 0;
+                e->nextthink = g_time + 0.75f;
+            } else e->nextthink = g_time + 0.25f;
+            break;
+        }
+        case ENT_INFODECAL: {
+            // stamped (again after a load or a map change wipes the decals) while it's due
+            static uint16_t placed[MAX_ENTITIES];
+            if (e->triggered && placed[i] != (uint16_t)mapdecals_epoch) {
+                placed[i] = (uint16_t)mapdecals_epoch;
+                game_map_decal(e->origin, ent_value(e, "texture"));
+            }
+            break;
+        }
         case ENT_ENV_SPARK:
             if (e->active && e->nextthink > 0 && g_time >= e->nextthink) {
                 float dd = 0;

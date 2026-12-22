@@ -37,7 +37,7 @@ typedef enum {
     ENT_AMBIENT, ENT_SPEAKER, ENT_CDAUDIO, ENT_TARGET_CDAUDIO, ENT_RECHARGE, ENT_HEALTHCHARGER,
     ENT_ENV_SHAKE, ENT_ENV_SHOOTER, ENT_BEVERAGE, ENT_FUNNEL, ENT_ENV_BLOOD, ENT_WEAPONSTRIP, ENT_ENV_SPARK, ENT_ENV_EXPLOSION, ENT_GLOBAL_BEAM, ENT_MONSTERMAKER,
     ENT_ENV_GLOBAL, ENT_TRIGGER_GRAVITY, ENT_LOADSAVED, ENT_PENDULUM, ENT_FRICTION, ENT_AUTOSAVE, ENT_MORTAR_FIELD,
-    ENT_MOMENTARY_BUTTON, ENT_TANK, ENT_TANKCONTROLS, ENT_SPRITE, ENT_GUNTARGET,
+    ENT_MOMENTARY_BUTTON, ENT_TANK, ENT_TANKCONTROLS, ENT_SPRITE, ENT_GUNTARGET, ENT_INFODECAL, ENT_ENV_SOUND,
 } enttype_t;
 
 enum { MS_IDLE = 0, MS_AT_BOTTOM, MS_AT_TOP, MS_GOING_UP, MS_GOING_DOWN };
@@ -135,6 +135,9 @@ void ents_damage_brush(int ent, float dmg, int dmgtype, const float *dir); // fu
 int  ents_trigger_hurt_touch(const float *mins, const float *maxs);   // damage the player takes this frame
 bool ents_brush_is_breakable(int ent);
 bool ents_brush_takes_damage(int ent);
+void game_map_decal(const float *origin, const char *texname);
+extern int mapdecals_epoch;
+void snd_set_room(int type);
 
 // main.c
 void game_request_changelevel(const char *map, const char *landmark);

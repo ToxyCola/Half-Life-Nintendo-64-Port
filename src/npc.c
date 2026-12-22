@@ -745,6 +745,15 @@ static int npc_hull(npc_t *n)
     return 2;
 }
 
+// leeches and ichthyosaurs live in the water and never leave it (CLeech / CIchthyosaur only steer
+// to where the water is)
+static bool in_water(const float *p) { int c = game_point_contents(p); return c <= -3 && c >= -5; }
+static bool npc_swimmer(npc_t *n)
+{
+    const mdef_t *d = D(n);
+    return d && (!strcmp(d->model, "leech") || !strcmp(d->model, "icky"));
+}
+
 // can the monster walk straight from a to b (CheckLocalMove)
 typedef struct { npc_t *n; int self; } walkctx_t;
 static bool local_walk(const float *a, const float *b, void *vctx)
@@ -754,6 +763,10 @@ static bool local_walk(const float *a, const float *b, void *vctx)
     if (n->flags & NF_FLY) {
         gtrace_t tr;
         game_trace(a, b, n->mins, n->maxs, TR_IGNORE_PLAYER | TR_IGNORE_MONSTERS | MCLIP(n), c->self, &tr);
+        if (npc_swimmer(n)) {   // (the water all the way)
+            float m[3] = {(a[0] + b[0]) * 0.5f, (a[1] + b[1]) * 0.5f, (a[2] + b[2]) * 0.5f};
+            if (!in_water(b) || !in_water(m)) return false;
+        }
         return tr.fraction >= 1 && !tr.startsolid;
     }
     float d = dist2d(a, b);
@@ -890,6 +903,12 @@ static bool follow_route(npc_t *n, float speed, float dt, float arrive_dist)
             float to[3] = {n->origin[0] + dir[0] / l * step, n->origin[1] + dir[1] / l * step, n->origin[2] + dir[2] / l * step};
             gtrace_t tr;
             game_trace(n->origin, to, n->mins, n->maxs, 0, self, &tr);
+            if (!tr.startsolid && npc_swimmer(n) && !in_water(tr.endpos)) {
+                // the surface: slide along it, never out
+                float flat[3] = {to[0], to[1], n->origin[2] < to[2] ? n->origin[2] : to[2]};
+                game_trace(n->origin, flat, n->mins, n->maxs, 0, self, &tr);
+                if (!in_water(tr.endpos)) tr.startsolid = true;
+            }
             if (!tr.startsolid) memcpy(n->origin, tr.endpos, 12);
         }
     } else {
@@ -1319,6 +1338,7 @@ static int klass(npc_t *n)
 static bool hates(npc_t *n, int target)
 {
     if (n->flags & NF_PRISONER) return false;
+    if (target == 0 && npc_swimmer(n) && pm_get_waterlevel() == 0) return false;   // (out of the water: out of reach)
     int k = klass(n);
     if (target == 0) {
         if (!player_alive() || pm_noclip_active()) return false;

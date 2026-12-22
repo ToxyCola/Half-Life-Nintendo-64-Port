@@ -7,7 +7,7 @@ lighting, played with Valve's own player-movement code, running on stock N64 har
 Expansion Pak. It also has the PlayStation 2 version's two-player split-screen **Head-To-Head**
 mode, built from your own copy of the PS2 game.
 
-**Current release: 1.5.2** ([what's new](#whats-new-in-152), [1.5.1](#whats-new-in-151), [1.5](#whats-new-in-15), [1.4.6](#whats-new-in-146), [1.4.5](#whats-new-in-145), [1.4](#whats-new-in-14), [1.3.3](#whats-new-in-133), [1.3.2](#whats-new-in-132), [1.3.1](#whats-new-in-131), [1.3](#whats-new-in-13)). Get the builder for Windows, Linux or macOS from the [Releases](../../releases) page; it
+**Current release: 1.5.3** ([what's new](#whats-new-in-153), [1.5.2](#whats-new-in-152), [1.5.1](#whats-new-in-151), [1.5](#whats-new-in-15), [1.4.6](#whats-new-in-146), [1.4.5](#whats-new-in-145), [1.4](#whats-new-in-14), [1.3.3](#whats-new-in-133), [1.3.2](#whats-new-in-132), [1.3.1](#whats-new-in-131), [1.3](#whats-new-in-13)). Get the builder for Windows, Linux or macOS from the [Releases](../../releases) page; it
 builds the ROM from your own copy of Half-Life (see
 [Building the ROM with the builder](#building-the-rom-with-the-builder-the-easy-way)). Notes for
 earlier versions are on their release pages.
@@ -24,6 +24,18 @@ It is built from:
 * **A new N64 engine** written for this port, because the GoldSrc engine (`hw.dll`) has never
   been released as source. It uses [libdragon](https://github.com/DragonMinded/libdragon) and
   [tiny3d](https://github.com/HailToDodongo/tiny3d).
+
+## What's new in 1.5.3
+
+**Back**
+
+- **Map decals:** the signs, warning stripes, stains, scorch marks and graffiti the maps place (`infodecal`) are drawn on the surfaces they touch, lined up with the texture and lit by it. Decals a map adds later appear when it does, and saves remember them. The builder converts them from `valve/decals.wad`.
+- **Room echo:** `env_sound` sets the room acoustics as you move around, and being under water muffles everything. Tunnels, vents, chambers and canyons have their echo and reverb.
+
+**Fixes**
+
+- **Leeches** (and ichthyosaurs) stay in the water: they no longer chase you out of it onto dry land, and lose interest while you're out.
+- **Third-person cheat:** Gordon wears his own textures. The builder now converts `models/player/gordon/gordon.mdl`; `player.mdl`, used before, has only the animations and no textures, so he was drawn with whatever texture came last.
 
 ## What's new in 1.5.2
 
@@ -54,7 +66,7 @@ The Dreamcast-based logic overhaul in 1.5 caused more problems than it fixed, so
 
 ## What's new in 1.5
 
-*Rolled back in 1.5.2: of what's below, only the flashlight is still in the game.*
+*Rolled back in 1.5.2: of what's below, only the flashlight is still in the game. Map decals and room echo came back in 1.5.3.*
 
 **A logic overhaul based on the Dreamcast port**
 
