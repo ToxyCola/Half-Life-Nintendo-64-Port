@@ -353,8 +353,10 @@ void studio_free(studio_t *m)
     }
 }
 
+int studio_generation;   // goes up whenever the cache is emptied: pointers kept outside go stale
 void studio_free_all(void)
 {
+    studio_generation++;
     rspq_wait();
     static_used = 0;
     num_poses = 0;

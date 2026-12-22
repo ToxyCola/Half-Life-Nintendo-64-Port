@@ -370,7 +370,6 @@ static inline bool face_back(int fi, const float *eye)
 }
 
 static float cur_fovy = 74, cur_far = 4096;
-float g_view_fov = 90;
 // the first-person weapon's projection: the world's on the full screen; in a split-screen half the
 // full screen's, so the gun looks the same size and sits at the bottom of the half
 static int view_rect[4] = {0, 0, 320, 240};
@@ -479,6 +478,18 @@ static void draw_world(void)
 // GoldSrc lights the lightmaps of every surface near a dlight (R_AddDynamicLights): here the
 // visible world faces near it are drawn again, additively, shaded per vertex by the distance to
 // the light. skip_n / skip_d: the plane the caller lights itself (the flashlight's spot)
+// the flashlight's strength at a point `in` of the way in from its edge (0 rim, 1 middle): a smooth
+// fall to nothing at the rim (the spot and the light around it run into each other, no hard ring),
+// and never more than half opaque - the surface shows through, as the PC's light brightens its
+// lightmap rather than painting it white
+static inline float flash_alpha(float bright, float in)
+{
+    if (in <= 0) return 0;
+    if (in > 1) in = 1;
+    float s = in * in * (3 - 2 * in);
+    float a = bright * 0.55f * s;
+    return a > 0.5f ? 0.5f : a;
+}
 // the flashlight's spot on the surface it hits: a disc of radius R around c, cut to the triangles
 // of the faces on that plane (the plain disc hung past the wall's edges and over the space behind)
 static int clip_tri_poly(float (*in)[2], int n, const float (*t)[2], float (*out)[2])
@@ -510,7 +521,7 @@ static int clip_tri_poly(float (*in)[2], int n, const float (*t)[2], float (*out
     return n;
 }
 typedef struct { const float *c, *U, *V; float R, bright, pd; const float *n; float ofs[3]; bool mode; int tris; } spot_t;
-static float spot_ring[17][2];
+static float spot_ring[13][2];
 static void spot_face(spot_t *sp, int fi)
 {
     bface_t *f = &world.faces[fi];
@@ -537,11 +548,17 @@ static void spot_face(spot_t *sp, int fi)
             }
             if (mn[0] > R || mx[0] < -R || mn[1] > R || mx[1] < -R) continue;
             sp->tris++;
-            for (int r = 0; r < 16; r++) {
-                // one wedge of the disc, cut to this triangle
-                float wedge[3][2] = {{0, 0}, {spot_ring[r][0] * R, spot_ring[r][1] * R}, {spot_ring[r + 1][0] * R, spot_ring[r + 1][1] * R}};
+            for (int r = 0; r < 12; r++)
+            for (int ring = 0; ring < 4; ring++) {
+                // one piece of the disc (a ring segment: the soft falloff needs vertices between the
+                // middle and the rim), cut to this triangle
+                float r0 = R * ring / 4, r1 = R * (ring + 1) / 4;
+                const float *c0 = spot_ring[r], *c1 = spot_ring[r + 1];
+                float piece[4][2] = {{c0[0] * r0, c0[1] * r0}, {c0[0] * r1, c0[1] * r1}, {c1[0] * r1, c1[1] * r1}, {c1[0] * r0, c1[1] * r0}};
+                int pn = ring == 0 ? 3 : 4;
+                if (ring == 0) { piece[2][0] = c1[0] * r1; piece[2][1] = c1[1] * r1; }   // (the middle: a wedge)
                 float poly[12][2];
-                int m = clip_tri_poly(wedge, 3, (const float (*)[2])tv, poly);
+                int m = clip_tri_poly(piece, pn, (const float (*)[2])tv, poly);
                 if (m < 3) continue;
                 float sv[12][7];
                 bool ok = true;
@@ -551,11 +568,9 @@ static void spot_face(spot_t *sp, int fi)
                     T3DVec3 p3 = {{w[0], w[1], w[2]}}, o3;
                     t3d_viewport_calc_viewspace_pos(&viewport, &o3, &p3);
                     ok = o3.v[2] > 0 && o3.v[2] < 1 && fabsf(o3.v[0]) < 1500 && fabsf(o3.v[1]) < 1500;
-                    float in = 1 - sqrtf(poly[q][0] * poly[q][0] + poly[q][1] * poly[q][1]) / R;
-                    float al = in > 0 ? sp->bright * powf(in, 1.0f / 2.5f) : 0;
-                    if (al > 0.85f) al = 0.85f;
+                    float al = flash_alpha(sp->bright, 1 - sqrtf(poly[q][0] * poly[q][0] + poly[q][1] * poly[q][1]) / R);
                     sv[q][0] = o3.v[0]; sv[q][1] = o3.v[1]; sv[q][2] = (o3.v[2] + 1) * 0.5f - 0.0004f;
-                    sv[q][3] = 1; sv[q][4] = 1; sv[q][5] = 0.92f; sv[q][6] = al;
+                    sv[q][3] = 1; sv[q][4] = 0.97f; sv[q][5] = 0.88f; sv[q][6] = al;
                 }
                 if (!ok) continue;
                 if (!sp->mode) {
@@ -579,7 +594,7 @@ void render_flash_spot(const float *c, const float *n, float R, float bright, in
     float ul = sqrtf(U[0] * U[0] + U[1] * U[1] + U[2] * U[2]); if (ul < 1e-4f) return;
     for (int k = 0; k < 3; k++) U[k] /= ul;
     V[0] = n[1] * U[2] - n[2] * U[1]; V[1] = n[2] * U[0] - n[0] * U[2]; V[2] = n[0] * U[1] - n[1] * U[0];
-    if (spot_ring[1][0] == 0) for (int k = 0; k <= 16; k++) { spot_ring[k][0] = cosf(k * (float)M_PI / 8); spot_ring[k][1] = sinf(k * (float)M_PI / 8); }
+    if (spot_ring[1][0] == 0) for (int k = 0; k <= 12; k++) { spot_ring[k][0] = cosf(k * (float)M_PI / 6); spot_ring[k][1] = sinf(k * (float)M_PI / 6); }
     spot_t sp = {c, U, V, R, bright, n[0] * c[0] + n[1] * c[1] + n[2] * c[2], n, {0, 0, 0}, false, 0};
     if (model <= 0) {
         for (int t = 0; t < world.numtextures; t++)
@@ -638,10 +653,9 @@ void render_dlight_world(const float *c, float R, float bright, const float *ski
                     vok[v] = o3.v[2] > 0 && o3.v[2] < 1 && fabsf(o3.v[0]) < 1500 && fabsf(o3.v[1]) < 1500;
                     // blended toward warm white by the light's strength: an additive blend wraps
                     // past full brightness on the RDP and turned lit surfaces blue/green
-                    float a = in > 0 ? bright * powf(in, 1.0f / 2.5f) : 0;
-                    if (a > 0.85f) a = 0.85f;
+                    float a = flash_alpha(bright, in);
                     sv[v][0] = o3.v[0]; sv[v][1] = o3.v[1]; sv[v][2] = (o3.v[2] + 1) * 0.5f - 0.0004f;   // (tiny3d's depth: clip z -1..1 -> 0..1)
-                    sv[v][3] = 1; sv[v][4] = 1; sv[v][5] = 0.92f; sv[v][6] = a;
+                    sv[v][3] = 1; sv[v][4] = 0.97f; sv[v][5] = 0.88f; sv[v][6] = a;
                     if (in > 0) any = true;
                 }
                 if (!any) continue;
@@ -664,6 +678,7 @@ void render_dlight_world(const float *c, float R, float bright, const float *ski
     }
     if (mode) rdpq_set_mode_standard();
 }
+
 
 // ---------------------------------------------------------------- brush entities
 static int num_model_blocks;
@@ -1172,8 +1187,7 @@ void render_view(const float *eye, const float *angles, void (*hud)(void), int v
         r[0] = -sr * sp * cy + cr * sy; r[1] = -sr * sp * sy - cr * cy; r[2] = -sr * cp;
         u[0] = cr * sp * cy + sr * sy; u[1] = cr * sp * sy - sr * cy; u[2] = cr * cp;
     }
-    extern float g_view_fov;
-    const float fovx = g_view_fov > 1 ? g_view_fov : 90.0f;   // (the crossbow's zoom narrows it)
+    const float fovx = 90.0f;
     const float fovy = 2.0f * atanf(tanf(fovx * 0.5f * M_PI / 180) * vh / (float)vw) * 180 / M_PI;
     t3d_viewport_set_area(&viewport, vx, vy, vw, vh);
     view_rect[0] = vx; view_rect[1] = vy; view_rect[2] = vw; view_rect[3] = vh;

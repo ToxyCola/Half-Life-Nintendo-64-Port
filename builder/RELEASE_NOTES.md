@@ -1,9 +1,12 @@
-**New**
+**Back to 1.4.6's game logic**
 
-- **Start-up intro:** the game opens with Valve's own intro video, converted by the builder from your copy's `media/valve.avi`. The libdragon and tiny3d logos then fade in and out, three seconds each. Start skips each one.
-- **Third-person cheat:** Options → Cheat Codes → Third person puts the camera behind Gordon, as on PC (`thirdperson`). He runs, crouches, jumps and aims with the weapon in his hand (#33).
+The Dreamcast-based logic overhaul in 1.5 caused more problems than it fixed, so 1.5.2 returns doors, triggers, monsters, weapons and sound to how they were in 1.4.6. Map decals and room echo go with it. Everything else from 1.5 and 1.5.1 stays: the flashlight, the start-up intro and logos, the third-person cheat, and the fixes for #37 and #41.
 
-**Fixes**
+**Flashlight**
 
-- **MP5 grenades and other explosions:** blasts reach things the way the original's `RadiusDamage` does. Anything whose box reaches into the blast is hit, with damage falling off from the nearest point, and gun targets and shootable buttons are hit as well as breakables. Grenades and rockets go off a little out from the surface they hit, as on PC. The Hazard Course's grenade targets can be hit again (#37).
-- **Black Mesa Inbound:** characters block pushable objects, so the chair under the seated scientist in c1a0 can no longer be dragged through him (#41).
+- The lit spot fades out smoothly to its edge and runs into the light it spills on the surfaces around it, with no hard ring.
+- It is semitransparent, like the PC version: surfaces stay visible under the light instead of being washed out to white.
+
+**Third-person cheat**
+
+- Gordon's model could turn into a mirror-like smear, and the game crashed on the next level change. Both are fixed: the model is now loaded again after each level change.
